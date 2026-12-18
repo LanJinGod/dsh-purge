@@ -175,6 +175,57 @@ await check("状态渲染：密封 / 已接管 两种都要出人话", async () 
   assert.ok(!/undefined/.test(sealed + unpacked), "状态里不能漏 undefined");
 });
 
+await check("DSH NEXT：解包目录（node_modules/@deepseek-ai，无 dsh/）判合格", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "purge-next-app-"));
+  try {
+    fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "dsh-desktop-next", version: "2.0.21-next", main: "lib/main.js" }));
+    fs.mkdirSync(path.join(dir, "lib"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "lib", "main.js"), "// entry\n");
+    fs.mkdirSync(path.join(dir, "node_modules", "@deepseek-ai", "dsh"), { recursive: true });
+    const r = effect.verifyUnpackedTree(dir);
+    assert.equal(r.ok, true, `DSH NEXT 解包树被误判: ${r.reason}`);
+    assert.ok(effect.findNestedAiBase(dir).endsWith(path.join("node_modules", "@deepseek-ai")));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "purge-old-app-"));
+  try {
+    fs.writeFileSync(path.join(empty, "package.json"), JSON.stringify({ main: "lib/index.js" }));
+    fs.mkdirSync(path.join(empty, "lib"), { recursive: true });
+    fs.writeFileSync(path.join(empty, "lib", "index.js"), "//\n");
+    assert.equal(effect.verifyUnpackedTree(empty).ok, false, "没有 dsh/ 也没有 @deepseek-ai 的树必须判不合格");
+  } finally {
+    fs.rmSync(empty, { recursive: true, force: true });
+  }
+});
+
+await check("DSH NEXT：可执行名 / 安装路径 / resources 识别", async () => {
+  const surface = await import(new URL("../lib/surface.js", import.meta.url));
+  assert.equal(desktop.isDesktopExecutable("E:/magpie/DSH NEXT/DSH NEXT.exe"), true);
+  assert.equal(desktop.isOfficialHarnessExecutable("dsh-next.exe"), true);
+  assert.equal(desktop.looksLikeDesktopName("E:/magpie/DSH NEXT/DSH NEXT.exe"), true);
+  assert.equal(desktop.looksLikeDesktopNameTail("D:\\apps\\DSH NEXT.exe"), true);
+  assert.equal(surface.pathLooksDesktop("E:/magpie/DSH NEXT/DSH NEXT.exe"), true);
+  assert.equal(surface.isDesktopSurface({ env: {}, execPath: "E:/magpie/DSH NEXT/DSH NEXT.exe", resourcesPath: "E:/magpie/DSH NEXT/resources", argv: [] }), true);
+  const fake = fs.mkdtempSync(path.join(os.tmpdir(), "purge-res-"));
+  try {
+    const res = path.join(fake, "resources");
+    fs.mkdirSync(res, { recursive: true });
+    fs.writeFileSync(path.join(res, "app.asar"), "fake-asar");
+    assert.equal(surface.isDesktopSurface({ env: {}, execPath: "/usr/bin/electron", resourcesPath: res, argv: [] }), true, "resources 里有 app.asar 就该认成桌面壳");
+  } finally {
+    fs.rmSync(fake, { recursive: true, force: true });
+  }
+});
+
+await check("DSH NEXT：换包/空闲脚本认 DSH NEXT 与扁平 marker", () => {
+  const src = desktop.swapScriptSources;
+  assert.ok(src.swapPs1.includes("'DSH NEXT'"), "swap 脚本缺 DSH NEXT 进程名");
+  assert.ok(src.swapPs1.includes("$markerAlt"), "swap 脚本缺扁平 marker 兜底");
+  assert.ok(src.idlePs1.includes("$markerAlt"), "idle 脚本缺扁平 marker 兜底");
+  assert.ok(src.idlePs1.includes("node_modules\\@deepseek-ai"), "idle 脚本目录体检缺 node_modules/@deepseek-ai");
+});
+
 console.log("dsh-purge selftest");
 console.log(results.join("\n"));
 console.log(failed ? `\n${failed} 项失败 / failed` : "\n全部通过 / all checks passed");

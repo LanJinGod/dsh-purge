@@ -1,3 +1,50 @@
+# 1.1.74+dsh0.2.1
+
+## 中文
+
+- 版本 **1.1.74**。主题：**认出 DSH NEXT 2.x —— 新桌面壳的可执行名、安装路径、解包目录与扁平 node_modules 都认**。
+  DSH NEXT 2.x（`dsh-desktop-next`，2.0.21-next）换了壳名与宿主布局：可执行文件叫 `DSH NEXT.exe`，
+  解包后的包根在 `resources/app`（不再有 `dsh/` 这一层），宿主在 `node_modules/@deepseek-ai`，
+  原生插件 `node-addon-require-builtin-win32-x64-msvc` 直接在 `node_modules/` 下。之前的状态检测、换包、空闲接管、
+  重启、升级清理都认不出它，本版一次补齐。
+
+### 一、识别（`lib/surface.js` / `lib/desktop.js`）
+
+- 可执行名：`DSH NEXT.exe` / `DSH NEXT` / `dsh-next.exe` / `dsh-next`，以及 `dsh next.app`、`dsh-next` 目录名，
+  都算桌面壳与官方宿主（`isDesktopExecutable` / `isOfficialHarnessExecutable` / `looksLikeDesktopName*` /
+  `pathLooksDesktop` / `isDesktopSurface`）。
+- `resources` 里有 `app.asar` 就判为桌面安装：Electron 的 `fs` 把 `app.asar` 当目录看，`statSync().isFile()` 恒为 false，
+  `isFile()` 现在对 `.asar` 走 `original-fs`（`asarArchiveIsFile`），否则 `resourcesDirForExecutable` 永远找不到 `resources`。
+- 安装根候选：`Programs\DSH NEXT`、`%LOCALAPPDATA%\DSH NEXT`、`%ProgramFiles%\DSH NEXT`、`/Applications/DSH NEXT.app` 等；
+  注册表、便携目录、快捷方式、进程扫描都加上 `DSH NEXT` 与 `dsh-next`。
+
+### 二、解包目录体检（`lib/patch-effect.js` / 换包脚本）
+
+- `verifyUnpackedTree` 与 swap/idle 脚本的目录体检：`dsh/` 与 `node_modules/@deepseek-ai` 二选一即可（`lib/` 仍必须有）。
+- 原生插件 marker 兼容扁平布局：`dsh/node_modules/...` 找不到时再看
+  `node_modules/node-addon-require-builtin-win32-x64-msvc/prebuilt/win32-x64-msvc-napi-v9.node`，两处都没有才判 `tree-incomplete`。
+- `findNestedAiBase` 同时找 `dsh/node_modules/@deepseek-ai` 与 `node_modules/@deepseek-ai`。
+
+### 三、重启、升级清理与官方 CLI 修复
+
+- 重启脚本的 WMI 查询不再写死 `DeepSeek Harness.exe`：按当前 exe 文件名动态查 `Win32_Process.Name`（`DSH NEXT.exe` 也能找到并结束/重启）。
+- `repairOfficialCliAfterUnpack`：DSH NEXT 的 runtime 是 `resources/runtime/<arch>/primary-runtime` 且没有 `runtime/cli`，
+  跳过 `ensureAppRuntimeSymlink`，不在解开的 app 里硬造 `runtime` 链接。
+- `official-update.js` 的 `harnessExeName` 认 `DSH NEXT.exe` / `dsh-next.exe`；重启失败文案改为
+  「未找到桌面可执行文件（DSH Desktop / DSH NEXT / DeepSeek Harness）」。
+
+### 四、自检
+
+- `scripts/selftest.mjs` 新增 3 条 DSH NEXT 断言（共 12 条）：解包树（无 `dsh/`、有 `node_modules/@deepseek-ai`）判合格；
+  可执行名/路径/resources 内 `app.asar` 识别；swap/idle 脚本含 `DSH NEXT` 与扁平 marker 兜底。全部通过。
+
+## English
+
+- **1.1.74**: recognize DSH NEXT 2.x (`dsh-desktop-next`): executable names (`DSH NEXT.exe`, `dsh-next.exe`),
+  install roots, `resources` containing `app.asar` (checked via `original-fs`), unpacked tree under `node_modules/@deepseek-ai`
+  without a `dsh/` layer, flat native-plugin marker fallback, dynamic process-name lookup in the restart script, and skipping
+  the `runtime/cli` symlink for DSH NEXT's `primary-runtime` layout. `selftest` gains 3 DSH NEXT checks (12 total).
+
 # 1.1.73+dsh0.2.1
 
 ## 中文
